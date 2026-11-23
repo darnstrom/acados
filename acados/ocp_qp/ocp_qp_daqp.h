@@ -41,6 +41,8 @@ typedef struct ocp_qp_daqp_opts_
     DAQPSettings *daqp_opts;
     int warm_start;
     int print_level;
+    int sens_factorization;  // iter_max 0: the factorization before sensitivities (with warm_start 3, see ocp_qp_daqp.c)
+    double sens_tau;  // tau_min: smoothing of the sensitivities (0: exact; the solution itself is not smoothed)
 } ocp_qp_daqp_opts;
 
 
@@ -64,6 +66,17 @@ typedef struct ocp_qp_daqp_memory_
     int *sense;
     double *rho_l, *rho_u, *w_l, *w_u;  // weights of DAQP
     double *s_l, *s_u;  // shifts s_hat of the bounds
+
+    // solution sensitivities: the seed (vectors in the format of DAQP), and the directional derivatives
+    DAQPMultistage seed;
+    double *dz, *dlam, *dpi;
+    // hot start (warm_start 3, before sensitivities): the working set W of the given multipliers (al_w: -1 lower, 1
+    // upper, 0 inactive) and the augmented Lagrangian term rho/2*|A_W z - b_W|^2 (al_r: rho per constraint) in the
+    // copies aRSQrq. al_on: in the latest solve; al_scale: rho relative to the Hessian; al_retry: a larger rho
+    struct blasfeo_dmat *aRSQrq;
+    int *al_w;
+    double *al_r, al_scale;
+    int al_on, al_retry;
 
     double time_qp_solver_call;
     int iter;

@@ -1337,8 +1337,8 @@ class AcadosOcp:
             for horizon_type, constraint in bgp_type_constraint_pairs:
                 if constraint is not None and any(ca.which_depends(constraint, model.p_global)):
                     raise NotImplementedError(f"with_solution_sens_wrt_params is not supported for BGP constraints that depend on p_global. Got dependency on p_global for {horizon_type} constraint.")
-            if opts.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM']:
-                raise NotImplementedError("Parametric sensitivities are only available with HPIPM as QP solver.")
+            if opts.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_DAQP']:
+                raise NotImplementedError("Parametric sensitivities are only available with HPIPM or PARTIAL_CONDENSING_DAQP as QP solver.")
 
         if opts.with_value_sens_wrt_params:
             if dims.np_global == 0:
@@ -2581,8 +2581,8 @@ class AcadosOcp:
 
         # NOTE: checks ordered by severity of potential errors
         # 1) strictly necessary conditions: avoiding segfaults in C
-        if self.solver_options.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM']:
-            raise NotImplementedError("Parametric sensitivities are only available with HPIPM as QP solver.")
+        if self.solver_options.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_DAQP']:
+            raise NotImplementedError("Parametric sensitivities are only available with HPIPM or PARTIAL_CONDENSING_DAQP as QP solver.")
 
         if parametric:
             if forward and not self.code_gen_options.with_solution_sens_wrt_params_forw:
