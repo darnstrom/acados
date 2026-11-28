@@ -202,7 +202,7 @@ class AcadosOcpOptions:
             EXIT_ITERLIMIT     | ACADOS_MAXITER       2
             EXIT_UNBOUNDED     | ACADOS_UNBOUNDED     6
             EXIT_INFEASIBLE    | ACADOS_INFEASIBLE    9
-            ELSE               | ACADOS_UNKNOWN      -1
+            ELSE               | ACADOS_UNKNOWN      -1   (e.g. EXIT_NONCONVEX: an indefinite Hessian)
 
 
         QPDUNES status mapping:
@@ -1180,7 +1180,9 @@ class AcadosOcpOptions:
         """
         Minimum value for the barrier parameter tau.
         Relevant if an interior point method is used as a (sub)solver, right now this is only HPIPM.
-        If no interior point method is used, this is set to 0.
+        With PARTIAL_CONDENSING_DAQP, tau_min > 0 only smooths the solution sensitivities (the QP solutions stay
+        exact), so set it on the solver used for the sensitivities only.
+        Otherwise, if no interior point method is used, this is set to 0.
 
         Default: 0
         """
@@ -1213,6 +1215,8 @@ class AcadosOcpOptions:
     def qp_solver_iter_max(self):
         """
         QP solver: maximum number of iterations.
+        For the active-set solvers DAQP and qpOASES, an iteration is a change of the active set, so problems with
+        many active constraints can need several hundred.
         Type: int > 0
         Default: 50
         """
@@ -2498,7 +2502,7 @@ class AcadosOcpQpOptions:
             EXIT_ITERLIMIT     | ACADOS_MAXITER       2
             EXIT_UNBOUNDED     | ACADOS_UNBOUNDED     6
             EXIT_INFEASIBLE    | ACADOS_INFEASIBLE    9
-            ELSE               | ACADOS_UNKNOWN      -1
+            ELSE               | ACADOS_UNKNOWN      -1   (e.g. EXIT_NONCONVEX: an indefinite Hessian)
 
 
         QPDUNES status mapping:

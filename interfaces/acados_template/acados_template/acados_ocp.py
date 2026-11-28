@@ -1351,8 +1351,8 @@ class AcadosOcp:
                 if constraint is not None and any(ca.which_depends(constraint, model.p_global)):
                     raise NotImplementedError(f"with_value_sens_wrt_params is not supported for BGP constraints that depend on p_global. Got dependency on p_global for {horizon_type} constraint.")
 
-        if opts.tau_min > 0 and "HPIPM" not in opts.qp_solver:
-            raise ValueError('tau_min > 0 is only compatible with HPIPM.')
+        if opts.tau_min > 0 and "HPIPM" not in opts.qp_solver and opts.qp_solver != 'PARTIAL_CONDENSING_DAQP':
+            raise ValueError('tau_min > 0 is only compatible with HPIPM and PARTIAL_CONDENSING_DAQP.')
 
         if opts.nlp_solver_type == "DDP":
             if opts.N_horizon == 0:
