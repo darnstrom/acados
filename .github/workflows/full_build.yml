@@ -691,7 +691,6 @@ jobs:
         python test_solution_sens_and_exact_hess.py --no-parametric-x0 --no-show
         python test_solution_sens_and_exact_hess.py --parametric-x0 --no-show
         python forw_vs_adj_param_sens.py
-        python test_daqp_solution_sens.py
         python smooth_policy_gradients.py
         cd ${{ github.workspace }}/examples/acados_python/solution_sensitivities_convex_example
         python value_gradient_example_linear.py
@@ -707,6 +706,15 @@ jobs:
         python example_solution_sens_closed_loop.py
         cd ${{ github.workspace }}/examples/acados_python/chain_mass/
         python solution_sensitivity_example.py
+
+    - name: Python solution sensitivities with DAQP
+      if: always()
+      working-directory: ${{ github.workspace }}/build
+      shell: bash
+      run: |
+        source ${{ github.workspace }}/acadosenv/bin/activate
+        cd ${{ github.workspace }}/examples/acados_python/pendulum_on_cart/solution_sensitivities
+        python test_daqp_solution_sens.py
 
     - name: Python Furuta pendulum timeout test, batch tests
       if: always()
