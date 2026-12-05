@@ -30,6 +30,7 @@ typedef struct dense_qp_daqp_opts_
     DAQPSettings* daqp_opts;
     int warm_start;
     int print_level;
+    int feasibility;  // only the constraints: the LDP of H = I, g = 0 (DAQP's feasibility mode)
 } dense_qp_daqp_opts;
 
 

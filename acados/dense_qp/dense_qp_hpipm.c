@@ -23,6 +23,9 @@
 #include "acados/utils/timing.h"
 // lp dense
 #include "acados/dense_lp/dense_lp_feasibility.h"
+#ifdef ACADOS_WITH_DAQP
+#include "acados/dense_qp/dense_qp_daqp.h"
+#endif
 
 
 
@@ -208,6 +211,11 @@ acados_size_t dense_qp_hpipm_memory_calculate_size(void *config_, void *dims_, v
     size += d_dense_qp_ipm_ws_memsize(dims, opts->hpipm_opts);
     size += 8;  // align d_dense_qp_ipm_ws
     make_int_multiple_of(8, &size);
+#ifdef ACADOS_WITH_DAQP
+    if (opts->with_simplex_feas_detect == 2)
+        size += dense_qp_daqp_opts_calculate_size(NULL, dims) + dense_qp_daqp_memory_calculate_size(NULL, dims, NULL) + 16;
+    else
+#endif
     if (opts->with_simplex_feas_detect)
     {
         size += dense_lp_feasibility_memory_calculate_size(dims, opts->simplex_opts);
@@ -245,6 +253,21 @@ void *dense_qp_hpipm_memory_assign(void *config_, void *dims_, void *opts_, void
 
     // simplex structure
     mem->simplex_memory = NULL;
+    mem->daqp_memory = NULL;
+#ifdef ACADOS_WITH_DAQP
+    if (opts->with_simplex_feas_detect == 2)
+    {
+        align_char_to(8, &c_ptr);
+        mem->daqp_opts = dense_qp_daqp_opts_assign(NULL, dims, c_ptr);
+        c_ptr += dense_qp_daqp_opts_calculate_size(NULL, dims);
+        dense_qp_daqp_opts_initialize_default(NULL, dims, mem->daqp_opts);
+        mem->daqp_opts->feasibility = 1;
+        align_char_to(8, &c_ptr);
+        mem->daqp_memory = dense_qp_daqp_memory_assign(NULL, dims, mem->daqp_opts, c_ptr);
+        c_ptr += dense_qp_daqp_memory_calculate_size(NULL, dims, mem->daqp_opts);
+    }
+    else
+#endif
     if (opts->with_simplex_feas_detect)
     {
         align_char_to(8, &c_ptr);
@@ -289,6 +312,16 @@ void dense_qp_hpipm_memory_get(void *config_, void *mem_, const char *field, voi
         // forwarded to the feasibility stage (names without the "simplex_" prefix)
         if (mem->simplex_memory)
             dense_lp_feasibility_memory_get(mem->simplex_memory, field + 8, value);
+#ifdef ACADOS_WITH_DAQP
+        else if (mem->daqp_memory && !strcmp(field, "simplex_iter"))
+            *(int *) value = mem->daqp_memory->iter;
+        else if (mem->daqp_memory && !strcmp(field, "simplex_status"))
+            *(int *) value = mem->daqp_status;
+        else if (mem->daqp_memory && !strcmp(field, "simplex_setup_time"))
+            *(double *) value = mem->daqp_setup_time;
+        else if (mem->daqp_memory && !strcmp(field, "simplex_time"))
+            *(double *) value = mem->daqp_time;
+#endif
         else if (!strcmp(field, "simplex_iter") || !strcmp(field, "simplex_status"))
             *(int *) value = -1;  // stage not active
         else
@@ -381,15 +414,30 @@ int dense_qp_hpipm(void *config, void *qp_in_, void *qp_out_, void *opts_, void 
 
     if (opts->with_simplex_feas_detect)
     {
-        if (!opts->simplex_opts || !mem->simplex_memory)
+        if (!opts->simplex_opts || (!mem->simplex_memory && opts->with_simplex_feas_detect == 1))
         {
             printf("dense_qp_hpipm: simplex opts/memory not assigned.\n");
             exit(1);
         }
 
-        int feas_status = dense_lp_feasibility(qp_in, qp_out,
+#ifdef ACADOS_WITH_DAQP
+        if (mem->daqp_memory)  // warm started only if HPIPM is
+            mem->daqp_opts->warm_start = opts->hpipm_opts->warm_start > 0;
+#endif
+        int feas_status =
+#ifdef ACADOS_WITH_DAQP
+            opts->with_simplex_feas_detect == 2 ?
+            dense_qp_daqp(NULL, qp_in, qp_out, mem->daqp_opts, mem->daqp_memory, NULL) :
+#endif
+            dense_lp_feasibility(qp_in, qp_out,
                                                opts->simplex_opts,
                                                mem->simplex_memory, NULL);
+        if (mem->daqp_memory)  // statistics, reported as simplex_*
+        {
+            mem->daqp_status = feas_status;
+            mem->daqp_time = info->total_time;
+            mem->daqp_setup_time = info->interface_time;
+        }
 
         dense_qp_compute_t(qp_in, qp_out);
 

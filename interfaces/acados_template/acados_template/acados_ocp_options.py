@@ -417,7 +417,7 @@ class AcadosOcpOptions:
     def with_simplex_feas_detect(self):
         """
         Toggle feasibility detection for the HPIPM dense QP (FULL_CONDENSING_HPIPM) using a feasibility LP solved with simplex.
-        0: off, 1: on.
+        0: off, 1: on, 2: on, with DAQP in feasibility mode instead of simplex (requires acados with DAQP).
         If the LP proves the QP infeasible, the QP solver returns ACADOS_INFEASIBLE (9); if it can neither prove
         feasibility nor infeasibility, ACADOS_INFEASIBILITY_DETECTION_FAILED (10).
 

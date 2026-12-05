@@ -77,6 +77,7 @@ void dense_qp_daqp_opts_initialize_default(void *config_, dense_qp_dims *dims, v
     dense_qp_daqp_opts *opts = (dense_qp_daqp_opts *) opts_;
     daqp_default_settings(opts->daqp_opts);
     opts->warm_start=1;
+    opts->feasibility=0;
     return;
 }
 
@@ -165,6 +166,7 @@ acados_size_t daqp_workspace_calculate_size(int n, int m, int ms, int ns, int ld
     }
     size += 2*(n+ns+1) * sizeof(c_float); // lam & lam_star
     size += n * sizeof(c_float); // u
+    size += n * sizeof(c_float); // xold (scratch in feasibility mode)
 
     size += (n+ns+2)*(n+ns+1)/2 * sizeof(c_float); // L
     size += (n+ns+1) * sizeof(c_float); // D
@@ -248,8 +250,9 @@ void *daqp_workspace_assign(int n, int m, int ms, int ns, int ldp, void *raw_mem
 
     work->Rinv = NULL;
 
-    // The acados adapter does not call DAQP's proximal wrappers.
-    work->xold = NULL;
+    // The acados adapter does not call DAQP's proximal wrappers (xold is scratch in feasibility mode)
+    work->xold = (c_float *) c_ptr;
+    c_ptr += n * sizeof(c_float);
 
     work->lam = (c_float *) c_ptr;
     c_ptr += (n+ns+1) * sizeof(c_float);
@@ -606,11 +609,22 @@ static int dense_qp_daqp_update_memory(dense_qp_in *qp_in, const dense_qp_daqp_o
         while (ms < nb && idxb[ms] == ms)
             ms++;
         work->ms = ms;
-        work->Rinv = ms > 0 ? mem->ldp_rows : NULL;
+        work->Rinv = ms > 0 && !opts->feasibility ? mem->ldp_rows : NULL;
         work->M = mem->ldp_rows + ms*nv - ms*(ms-1)/2;
 
+        if (opts->feasibility)
+        {
+            // Straight into the rows of M: the other bounds (unit rows), C and A
+            for (int ii = 0; ii < (nb-ms)*nv; ii++)
+                work->M[ii] = 0.0;
+            for (int ii = ms; ii < nb; ii++)
+                work->M[(ii-ms)*nv + idxb[ii]] = 1.0;
+            blasfeo_unpack_dmat(nv, ng, qp_in->Ct, 0, 0, work->M + (nb-ms)*nv, nv);
+            blasfeo_unpack_tran_dmat(ne, nv, qp_in->A, 0, 0, work->M + (nb-ms+ng)*nv, nv);
+        }
+        else
+        {
         blasfeo_dpotrf_l(nv, qp_in->Hv, 0, 0, mem->H_factor, 0, 0);
-
         if (nb > 0)
             blasfeo_dgese(nv, nb, 0.0, mem->M_factor, 0, 0);
         for (int ii = 0; ii < nb; ii++)
@@ -621,7 +635,8 @@ static int dense_qp_daqp_update_memory(dense_qp_in *qp_in, const dense_qp_daqp_o
         if (ne > 0)
             blasfeo_dgetr(ne, nv, qp_in->A, 0, 0,
                     mem->M_factor, 0, nb + ng);
-        if (work->m > 0)
+        }
+        if (work->m > 0 && !opts->feasibility)
             blasfeo_dtrsm_llnn(nv, work->m, 1.0, mem->H_factor, 0, 0,
                     mem->M_factor, 0, 0, mem->M_factor, 0, 0);
     }
@@ -744,6 +759,9 @@ static int dense_qp_daqp_update_memory(dense_qp_in *qp_in, const dense_qp_daqp_o
         // column ii) for the simple bounds and M for the general constraints
         for (int ii = 0, disp = 0; ii < work->ms; disp += nv-ii, ii++)
         {
+            work->scaling[ii] = 1.0;  // (unit rows without Rinv)
+            if (work->Rinv == NULL)
+                continue;
             c_float *row = work->Rinv + disp;
             blasfeo_unpack_dmat(nv-ii, 1, mem->M_factor, ii, ii, row, nv-ii);
             double norm_squared = 0.0;
@@ -753,7 +771,7 @@ static int dense_qp_daqp_update_memory(dense_qp_in *qp_in, const dense_qp_daqp_o
             for (int jj = 0; jj < nv-ii; jj++)
                 row[jj] *= work->scaling[ii];
         }
-        if (work->m > work->ms)
+        if (work->m > work->ms && !opts->feasibility)
             blasfeo_unpack_dmat(nv, work->m-work->ms, mem->M_factor, 0, work->ms, work->M, nv);
         for (int ii = work->ms; ii < work->m; ii++)
         {
@@ -783,19 +801,23 @@ static int dense_qp_daqp_update_memory(dense_qp_in *qp_in, const dense_qp_daqp_o
     }
 
     // Transform the gradient with a triangular solve: v = inv(L)*g.
+    work->v = opts->feasibility ? NULL : work->v;
+    if (work->v != NULL)
+    {
     blasfeo_dveccp(nv, qp_in->gz, 0, mem->rhs_factor, 0);
     blasfeo_dtrsv_lnn(nv, mem->H_factor, 0, 0,
             mem->rhs_factor, 0, mem->v_factor, 0);
     blasfeo_unpack_dvec(nv, mem->v_factor, 0, work->v, 1);
+    }
 
     // Normalized constraint offsets: d = S*(b + G*v), with G*v from the unnormalized rows
-    if (work->m > 0)
+    if (work->m > 0 && work->v != NULL)
         blasfeo_dgemv_t(nv, work->m, 1.0, mem->M_factor, 0, 0,
                 mem->v_factor, 0, 0.0, mem->constraint_value, 0,
                 mem->constraint_value, 0);
     for (int ii = 0; ii < work->m; ii++)
     {
-        double offset = BLASFEO_DVECEL(mem->constraint_value, ii);
+        double offset = work->v != NULL ? BLASFEO_DVECEL(mem->constraint_value, ii) : 0.0;
         work->dupper[ii] = (bupper[ii] + offset) * work->scaling[ii];
         work->dlower[ii] = (blower[ii] + offset) * work->scaling[ii];
     }
@@ -827,6 +849,12 @@ static int dense_qp_daqp_update_memory(dense_qp_in *qp_in, const dense_qp_daqp_o
 static void dense_qp_daqp_ldp_to_qp_solution(dense_qp_daqp_memory *mem)
 {
     DAQPWorkspace *work = mem->daqp_work;
+    if (work->v == NULL)  // feasibility: x = u
+    {
+        for (int ii = 0; ii < work->n; ii++)
+            work->x[ii] = work->u[ii];
+        return;
+    }
     for (int ii = 0; ii < work->n; ii++)
         BLASFEO_DVECEL(mem->rhs_factor, ii) = work->u[ii] - work->v[ii];
     blasfeo_dtrsv_ltn(work->n, mem->H_factor, 0, 0,

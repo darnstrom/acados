@@ -41,6 +41,10 @@ typedef struct dense_qp_hpipm_memory_
 {
     struct d_dense_qp_ipm_ws *hpipm_workspace;
     dense_lp_feasibility_memory *simplex_memory;
+    struct dense_qp_daqp_opts_ *daqp_opts;  // with_simplex_feas_detect = 2: DAQP in feasibility mode
+    struct dense_qp_daqp_memory_ *daqp_memory;
+    double daqp_time, daqp_setup_time;
+    int daqp_status;
     double time_qp_solver_call;
     int iter;
 
