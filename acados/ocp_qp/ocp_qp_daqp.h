@@ -53,6 +53,8 @@ typedef struct ocp_qp_daqp_opts_
     int *binary;  // 0/1 per constraint
     int m_binary;  // length of binary
     int binary_horizon;  // -1: all stages, 0: relaxed, k > 0: stages t < k
+    int sens_factorization;  // iter_max 0: the factorization before sensitivities (with warm_start 3, see ocp_qp_daqp.c)
+    double sens_tau;  // tau_min: smoothing of the sensitivities (0: exact; the solution itself is not smoothed)
 } ocp_qp_daqp_opts;
 
 
@@ -79,6 +81,11 @@ typedef struct ocp_qp_daqp_memory_
 
     double *xold;  // for branch and bound
     double *u;  // the array u of the workspace (branch and bound swaps work->u and work->xold)
+
+    // solution sensitivities: the seed (vectors in the format of DAQP), and the directional derivatives
+    DAQPMultistage seed;
+    double *dz, *dlam, *dpi;
+    int refactor;  // (the factorization failed at a hot start)
 
     double time_qp_solver_call;
     int iter;
